@@ -24,7 +24,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
+      - name: Check Cloudflare token formatting
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$TOKEN" ]]; then
+            echo "CLOUDFLARE_API_TOKEN is empty or unavailable."
+            exit 1
+          fi
+          if [[ "$TOKEN" =~ [[:space:]] ]]; then
+            echo "CLOUDFLARE_API_TOKEN contains whitespace; token was not printed."
+            exit 1
+          fi
+          echo "Token is present and contains no whitespace."
       - name: Deploy Worker while keeping Cloudflare runtime secrets
         run: npx wrangler@latest deploy --keep-vars --config wrangler.jsonc
         env:
