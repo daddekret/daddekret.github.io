@@ -33,14 +33,14 @@ jobs:
 
       - name: Download MAX trusted CA and sync stats
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_KV_API_TOKEN: ${{ secrets.CLOUDFLARE_KV_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: fd6a91e8c2ce01baf02d236f96f9dfe4
           MAX_BOT_TOKEN: ${{ secrets.MAX_BOT_TOKEN }}
           MAX_WEBHOOK_SECRET: ${{ secrets.MAX_WEBHOOK_SECRET }}
           FORCE_WEBHOOK: ${{ inputs.reconfigure_webhook }}
         run: |
           set -euo pipefail
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MAX_BOT_TOKEN MAX_WEBHOOK_SECRET; do
+          for name in CLOUDFLARE_KV_API_TOKEN CLOUDFLARE_ACCOUNT_ID MAX_BOT_TOKEN MAX_WEBHOOK_SECRET; do
             value="${!name}"
             if [[ -z "$value" ]]; then
               echo "$name is empty or unavailable."
