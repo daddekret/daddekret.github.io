@@ -28,7 +28,7 @@
 <div class="modal-back" id="settingsModal"><div class="modal"><div class="modal-head"><h3>Настройки страницы</h3><button class="x" data-close="settingsModal">×</button></div><p class="micro">Изменения сохраняются в этом браузере. Это локальная демонстрационная настройка, не защищённая админ-панель.</p><div class="admin-hint" id="adminHint">Режим предпросмотра включён. В production админ-панель должна быть закрыта авторизацией.</div><div class="field"><label>Название проекта</label><input id="sBrand"></div><div class="field"><label>Ссылка на ваш аккаунт MAX для вопросов</label><input id="sMax" placeholder="Вставьте ссылку на профиль/чат MAX"></div><div class="field"><label>Заголовок страницы</label><input id="sHeadline"></div><div class="field"><label>Короткое описание</label><textarea id="sIntro"></textarea></div><div class="field"><label>Ссылка на аккаунт MAX</label><input id="sMax"></div><div class="field"><label>Площадки и предложения — по одной площадке на строку: категория | название | формат | подписчики (или —) | URL | примечание | предложение=цена; предложение=цена</label><textarea id="sPlatforms" style="min-height:220px"></textarea></div><div id="qrAdmin"></div><div class="row"><button class="btn" id="saveSettings" style="justify-content:center">Сохранить</button><button class="btn light" id="resetSettings" style="justify-content:center">Сбросить демо</button></div><p class="qrnote">Загрузку отдельного QR для каждого тарифа и управление списком в production лучше вынести в защищённую админ-панель. QR и данные в localStorage доступны только в этом браузере.</p></div></div>
 <div class="toast" id="toast"></div>
 <script>
-const MAX_STATS_ENDPOINT='https://kaluga-ad-stats.ozonklg.workers.dev/stats';
+const MAX_STATS_ENDPOINT='/max-stats.json';
 const MAX_STATS_URL_BY_ID={
   '-76611706971485':'https://max.ru/join/cdeDMKd_mLQuXftU-uQn2VAnLnJhRM5EJBRGeJgdpu8',
   '-77885126829405':'https://max.ru/join/_GILrgEkWbTuCc3beex7qtYAF9xk5HB1RfBeDZ3W9FY',
@@ -46,7 +46,7 @@ function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('on');
 function safeUrl(u){try{let x=new URL(u);return ['http:','https:'].includes(x.protocol)?x.href:'#'}catch{return '#'}}
 async function refreshMaxStats(){
   try{
-    const response=await fetch(MAX_STATS_ENDPOINT,{cache:'no-store',headers:{Accept:'application/json'}});
+    const response=await fetch(MAX_STATS_ENDPOINT+'?v='+Date.now(),{cache:'no-store',headers:{Accept:'application/json'}});
     if(!response.ok)throw new Error('HTTP '+response.status);
     const payload=await response.json();
     if(!Array.isArray(payload.items))return;
