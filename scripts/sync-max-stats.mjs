@@ -23,7 +23,9 @@ const config = JSON.parse(configText);
 const namespaceId = config.kv_namespaces?.find((item) => item.binding === 'CHAT_IDS')?.id;
 if (!namespaceId) throw new Error('CHAT_IDS KV namespace is missing from wrangler.jsonc');
 
-const cfBase = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}`;
+const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
+const cfBasePath = `/accounts/${CF_ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}`;
+const cfBaseUrl = `${CF_API_BASE}${cfBasePath}`;
 
 async function parseJson(response) {
   const text = await response.text();
@@ -66,7 +68,7 @@ async function cfRequest(path, options = {}) {
 }
 
 async function putKv(key, value) {
-  await cfRequest(`${cfBase}/values/${encodeURIComponent(key)}`, {
+  await cfRequest(`${cfBasePath}/values/${encodeURIComponent(key)}`, {
     method: 'PUT',
     body: JSON.stringify(value)
   });
@@ -76,12 +78,9 @@ async function listChatIds() {
   const keys = [];
   let cursor = '';
   do {
-    const url = new URL(`https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/keys`);
-    url.searchParams.set('prefix', 'chat:');
-    url.searchParams.set('limit', '1000');
-    if (cursor) url.searchParams.set('cursor', cursor);
-    const apiPath = `/accounts/${CF_ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/keys${url.search}`;
-    const data = await cfRequest(apiPath);
+    const query = new URLSearchParams({ prefix: 'chat:', limit: '1000' });
+    if (cursor) query.set('cursor', cursor);
+    const data = await cfRequest(`${cfBasePath}/keys?${query.toString()}`);
     keys.push(...(data.result || []));
     cursor = data.result_info?.cursor || '';
   } while (cursor);
@@ -89,7 +88,7 @@ async function listChatIds() {
 }
 
 async function getKvJson(key) {
-  const response = await fetch(`${cfBase}/values/${encodeURIComponent(key)}`, {
+  const response = await fetch(`${cfBaseUrl}/values/${encodeURIComponent(key)}`, {
     headers: { Authorization: `Bearer ${CF_TOKEN}` }
   });
   if (response.status === 404) return null;
@@ -131,8 +130,12 @@ try {
   oldPublicStats = (await getKvJson('public:stats')) || { items: [] };
 } catch (error) {
   const detail = String(error?.message || error).slice(0, 300);
-  await putKv('system:subscription', { status: 'error', checked_at: checkedAt, error: detail });
-  await putKv('system:last_run', { checked_at: checkedAt, subscription: 'error', error: detail });
+  try {
+    await putKv('system:subscription', { status: 'error', checked_at: checkedAt, error: detail });
+    await putKv('system:last_run', { checked_at: checkedAt, subscription: 'error', error: detail });
+  } catch (writeError) {
+    console.error(`Could not write the error status to KV: ${String(writeError?.message || writeError).slice(0, 220)}`);
+  }
   console.error(detail);
   process.exit(1);
 }
