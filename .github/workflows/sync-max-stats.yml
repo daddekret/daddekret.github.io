@@ -6,22 +6,27 @@ on:
   workflow_dispatch:
     inputs:
       reconfigure_webhook:
-        description: "Reapply the MAX webhook subscription (use after setting the secrets)"
+        description: "Reapply the MAX webhook subscription (leave unchecked for routine runs)"
         required: false
         type: boolean
         default: false
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: max-stats-sync
+  group: max-stats-sync-and-pages
   cancel-in-progress: false
 
 jobs:
-  sync:
+  sync-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -57,3 +62,38 @@ jobs:
           grep -q "BEGIN CERTIFICATE" "$RUNNER_TEMP/max-trusted-ca.pem"
           export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/max-trusted-ca.pem"
           node scripts/sync-max-stats.mjs
+
+      - name: Prepare same-origin Pages files
+        env:
+          MAX_STATS_URL: https://kaluga-ad-stats.ozonklg.workers.dev/stats
+        run: |
+          set -euo pipefail
+          pages_dir="$RUNNER_TEMP/max-stats-pages"
+          mkdir -p "$pages_dir"
+          cp index.html "$pages_dir/index.html"
+          curl --fail --silent --show-error --location \
+            --output "$pages_dir/max-stats.json" \
+            "${MAX_STATS_URL}?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          node - "$pages_dir/max-stats.json" <<'NODE'
+          const fs = require('node:fs');
+          const file = process.argv[2];
+          const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (!Array.isArray(payload.items) || payload.items.length < 7) {
+            throw new Error(`Expected at least 7 MAX records; got ${payload.items?.length ?? 'no items'}.`);
+          }
+          for (const item of payload.items) {
+            if (!Number.isSafeInteger(Number(item.participants_count)) || Number(item.participants_count) < 0) {
+              throw new Error(`Invalid participant count for chat ${item.chat_id}.`);
+            }
+          }
+          console.log(`Validated ${payload.items.length} MAX records for GitHub Pages.`);
+          NODE
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/max-stats-pages
+
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
