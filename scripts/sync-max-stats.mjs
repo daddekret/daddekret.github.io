@@ -107,7 +107,7 @@ async function ensureWebhook() {
       method: 'POST',
       body: JSON.stringify({
         url: WORKER_WEBHOOK,
-        update_types: ['bot_added', 'bot_removed'],
+        update_types: ['bot_added', 'bot_removed', 'bot_admin_permissions_changed'],
         secret: WEBHOOK_SECRET
       })
     });
