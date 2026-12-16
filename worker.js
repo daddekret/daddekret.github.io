@@ -62,14 +62,12 @@ export default {
 
       const type = update.update_type;
       const id = update.chat_id;
-      if ((type === "bot_added" || type === "bot_removed") && id !== undefined && /^-?\d+$/.test(String(id))) {
+      if ((type === "bot_added" || type === "bot_admin_permissions_changed") && id !== undefined && /^-?\d+$/.test(String(id))) {
         const key = `chat:${String(id)}`;
-        if (type === "bot_added") {
-          await env.CHAT_IDS.put(key, JSON.stringify({ chat_id: String(id), is_channel: Boolean(update.is_channel), added_at: new Date().toISOString() }));
-        } else {
-          await env.CHAT_IDS.delete(key);
-          await env.CHAT_IDS.delete(`stat:${String(id)}`);
-        }
+        await env.CHAT_IDS.put(key, JSON.stringify({ chat_id: String(id), is_channel: Boolean(update.is_channel), added_at: new Date().toISOString() }));
+      } else if (type === "bot_removed" && id !== undefined && /^-?\d+$/.test(String(id))) {
+        await env.CHAT_IDS.delete(`chat:${String(id)}`);
+        await env.CHAT_IDS.delete(`stat:${String(id)}`);
       }
       return responseJson({ ok: true });
     }
