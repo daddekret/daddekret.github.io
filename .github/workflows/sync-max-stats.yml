@@ -1,0 +1,59 @@
+name: Sync MAX audience stats
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      reconfigure_webhook:
+        description: "Reapply the MAX webhook subscription (use after setting the secrets)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: max-stats-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download MAX trusted CA and sync stats
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: fd6a91e8c2ce01baf02d236f96f9dfe4
+          MAX_BOT_TOKEN: ${{ secrets.MAX_BOT_TOKEN }}
+          MAX_WEBHOOK_SECRET: ${{ secrets.MAX_WEBHOOK_SECRET }}
+          FORCE_WEBHOOK: ${{ inputs.reconfigure_webhook }}
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MAX_BOT_TOKEN MAX_WEBHOOK_SECRET; do
+            value="${!name}"
+            if [[ -z "$value" ]]; then
+              echo "$name is empty or unavailable."
+              exit 1
+            fi
+            if [[ "$value" =~ [[:space:]] ]]; then
+              echo "$name contains whitespace; value was not printed."
+              exit 1
+            fi
+          done
+          curl --fail --silent --show-error --location \
+            https://gu-st.ru/content/Other/doc/russiantrustedca.pem \
+            --output "$RUNNER_TEMP/max-trusted-ca.pem"
+          grep -q "BEGIN CERTIFICATE" "$RUNNER_TEMP/max-trusted-ca.pem"
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/max-trusted-ca.pem"
+          node scripts/sync-max-stats.mjs
