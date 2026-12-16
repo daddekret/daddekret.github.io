@@ -4,7 +4,7 @@ const MAX_API = 'https://platform-api2.max.ru';
 const WORKER_WEBHOOK = 'https://kaluga-ad-stats.ozonklg.workers.dev/webhook';
 const API_TOKEN = process.env.MAX_BOT_TOKEN;
 const WEBHOOK_SECRET = process.env.MAX_WEBHOOK_SECRET;
-const CF_TOKEN = process.env.CLOUDFLARE_API_TOKEN;
+const CF_TOKEN = process.env.CLOUDFLARE_KV_API_TOKEN;
 const CF_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
 const FORCE_WEBHOOK = process.env.FORCE_WEBHOOK === 'true';
 
@@ -15,7 +15,7 @@ function required(name, value) {
 
 required('MAX_BOT_TOKEN', API_TOKEN);
 required('MAX_WEBHOOK_SECRET', WEBHOOK_SECRET);
-required('CLOUDFLARE_API_TOKEN', CF_TOKEN);
+required('CLOUDFLARE_KV_API_TOKEN', CF_TOKEN);
 required('CLOUDFLARE_ACCOUNT_ID', CF_ACCOUNT_ID);
 
 const configText = await readFile('wrangler.jsonc', 'utf8');
