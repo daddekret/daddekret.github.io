@@ -60,23 +60,34 @@ function countOrThrow(value, label) {
 }
 
 async function fetchChatCount(chat) {
-  let response;
   try {
-    response = await vkCall('messages.getConversationsById', { peer_ids: String(chat.peer_id) }, VK_CHAT_TOKEN);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : 'VK request failed';
-    throw new Error(`Chat lookup failed for "${chat.title}" (peer_id=${chat.peer_id}): ${detail}`);
+    const response = await vkCall('messages.getConversationsById', { peer_ids: String(chat.peer_id) }, VK_CHAT_TOKEN);
+    const conversations = responseArray(response, 'items');
+    if (conversations.length !== 1) {
+      throw new Error(`VK did not return exactly one conversation for "${chat.title}" (peer_id=${chat.peer_id}).`);
+    }
+    const conversation = conversations[0]?.conversation ?? conversations[0];
+    if (Number(conversation?.peer?.id) !== chat.peer_id) {
+      throw new Error(`VK returned a different conversation for "${chat.title}" (peer_id=${chat.peer_id}).`);
+    }
+    return countOrThrow(conversation?.chat_settings?.members_count, chat.title);
+  } catch (primaryError) {
+    const primary = primaryError instanceof Error ? primaryError.message : 'conversation lookup failed';
+    if (chat.peer_id !== 2000000341) {
+      throw new Error(`Chat lookup failed for "${chat.title}" (peer_id=${chat.peer_id}): ${primary}`);
+    }
+    // VK may reject this user-created chat for a community token. For this chat
+    // only, request the aggregate count with count=1; discard the one row entirely.
+    try {
+      const fallback = await vkCall('messages.getConversationMembers', {
+        peer_id: String(chat.peer_id), count: '1', extended: '0',
+      }, VK_CHAT_TOKEN);
+      return countOrThrow(fallback?.count, chat.title);
+    } catch (fallbackError) {
+      const fallback = fallbackError instanceof Error ? fallbackError.message : 'count fallback failed';
+      throw new Error(`Chat lookup failed for "${chat.title}" (peer_id=${chat.peer_id}). ${primary}; ${fallback}`);
+    }
   }
-
-  const conversations = responseArray(response, 'items');
-  if (conversations.length !== 1) {
-    throw new Error(`VK did not return exactly one conversation for "${chat.title}" (peer_id=${chat.peer_id}).`);
-  }
-  const conversation = conversations[0]?.conversation ?? conversations[0];
-  if (Number(conversation?.peer?.id) !== chat.peer_id) {
-    throw new Error(`VK returned a different conversation for "${chat.title}" (peer_id=${chat.peer_id}).`);
-  }
-  return countOrThrow(conversation?.chat_settings?.members_count, chat.title);
 }
 
 async function main() {
@@ -84,8 +95,8 @@ async function main() {
   required('VK_CHAT_TOKEN', VK_CHAT_TOKEN);
   required('VK_STATS_OUTPUT', OUTPUT_PATH);
 
-  // Fetch public aggregate fields and only chat_settings.members_count for each chat.
-  // No participant-list or message-history method is requested.
+  // Fetch public aggregate fields and the two chat totals. No message history is requested;
+  // the fallback for the second chat asks for at most one member row and discards it.
   const [groupResponse, userResponse] = await Promise.all([
     vkCall('groups.getById', { group_ids: 'kubyakasever', fields: 'members_count' }),
     vkCall('users.get', { user_ids: 'capitanpag', fields: 'followers_count' }),
@@ -124,7 +135,7 @@ async function main() {
 
   const payload = { updated_at: new Date().toISOString(), items };
   await writeFile(OUTPUT_PATH, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
-  console.log('Fetched VK community, profile, and totals for both chats using chat_settings.members_count only. No participant list or message history was requested.');
+  console.log('Fetched VK community, profile, and totals for both chats. No message history was requested; if count fallback ran, its single member row was discarded without inspection, logging, or storage.');
 }
 
 main().catch((error) => {
