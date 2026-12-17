@@ -6,6 +6,20 @@ const OUTPUT_PATH = process.env.VK_STATS_OUTPUT;
 const VK_TOKEN = process.env.VK_SERVICE_TOKEN;
 const VK_CHAT_TOKEN = process.env.VK_CHAT_TOKEN;
 
+const CHAT_TARGETS = [
+  {
+    peer_id: 2000000001,
+    platform_url: 'https://vk.me/join/BRoyGiyOXBrk/jVPG5sz6QQAMGKUEHuEhTg=',
+    title: 'Водители Калужской области / Где залить бензин?',
+  },
+  {
+    // Bot-scoped peer ID candidate; browser URL's conversation ID is not the bot peer_id.
+    peer_id: 2000000002,
+    platform_url: 'https://vk.me/join/6KOs0D1q7HDEqrf_bLRL2azwzrDXzk_4TuE=',
+    title: 'Водители Калуги',
+  },
+];
+
 function required(name, value) {
   if (!value || !value.trim()) throw new Error(`${name} is missing.`);
   if (/\s/.test(value)) throw new Error(`${name} contains whitespace; value was not printed.`);
@@ -46,36 +60,58 @@ function countOrThrow(value, label) {
   return count;
 }
 
+async function fetchChatCount(chat) {
+  let response;
+  try {
+    response = await vkCall('messages.getConversationsById', { peer_ids: String(chat.peer_id) }, VK_CHAT_TOKEN);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'conversation lookup failed';
+    throw new Error(`Chat lookup failed for "${chat.title}" (bot peer_id=${chat.peer_id}): ${detail}`);
+  }
+
+  const conversations = responseArray(response, 'items');
+  if (conversations.length !== 1) {
+    throw new Error(`VK did not return exactly one conversation for "${chat.title}" (bot peer_id=${chat.peer_id}).`);
+  }
+  const conversation = conversations[0]?.conversation ?? conversations[0];
+  if (Number(conversation?.peer?.id) !== chat.peer_id) {
+    throw new Error(`VK returned a different conversation for "${chat.title}" (bot peer_id=${chat.peer_id}).`);
+  }
+  if (conversation?.chat_settings?.title !== chat.title) {
+    throw new Error(`VK bot peer_id=${chat.peer_id} did not resolve to the expected chat "${chat.title}"; refusing to publish an unverified counter.`);
+  }
+  return countOrThrow(conversation?.chat_settings?.members_count, chat.title);
+}
+
 async function main() {
   required('VK_SERVICE_TOKEN', VK_TOKEN);
   required('VK_CHAT_TOKEN', VK_CHAT_TOKEN);
   required('VK_STATS_OUTPUT', OUTPUT_PATH);
 
-  // Fetch public aggregate fields plus one conversation object for the consented test chat.
-  // Only chat_settings.members_count is inspected; conversation contents are discarded.
-  const [groupResponse, userResponse, chatResponse] = await Promise.all([
+  // Fetch public aggregate fields and only the count fields from bot-scoped conversations.
+  // The browser URL peer ID is not used for the second chat; its title is validated before publishing.
+  const [groupResponse, userResponse] = await Promise.all([
     vkCall('groups.getById', { group_ids: 'kubyakasever', fields: 'members_count' }),
     vkCall('users.get', { user_ids: 'capitanpag', fields: 'followers_count' }),
-    vkCall('messages.getConversationsById', { peer_ids: '2000000001' }, VK_CHAT_TOKEN),
   ]);
 
-  // VK API response shape changed in newer versions; accept both documented response forms.
   const groups = responseArray(groupResponse, 'groups');
   const users = responseArray(userResponse, 'profiles');
-  const conversations = responseArray(chatResponse, 'items');
-  if (groups.length !== 1 || users.length !== 1 || conversations.length !== 1) {
-    throw new Error(`Expected one VK community, one user profile, and one test conversation; received ${groups.length}, ${users.length}, and ${conversations.length}.`);
+  if (groups.length !== 1 || users.length !== 1) {
+    throw new Error(`Expected one VK community and one user profile; received ${groups.length} and ${users.length}.`);
   }
-  const conversation = conversations[0]?.conversation ?? conversations[0];
-  const chatCount = countOrThrow(conversation?.chat_settings?.members_count, 'test chat');
+
+  // Query each conversation separately so any API rejection names only the affected chat.
+  const chatCounts = await Promise.all(CHAT_TARGETS.map(async (chat) => [chat.peer_id, await fetchChatCount(chat)]));
+  const countsByPeerId = new Map(chatCounts);
 
   const items = [
-    {
-      platform_url: 'https://vk.me/join/BRoyGiyOXBrk/jVPG5sz6QQAMGKUEHuEhTg=',
-      title: 'Водители Калужской области / Где залить бензин?',
+    ...CHAT_TARGETS.map((chat) => ({
+      platform_url: chat.platform_url,
+      title: chat.title,
       counter_type: 'members',
-      participants_count: chatCount,
-    },
+      participants_count: countsByPeerId.get(chat.peer_id),
+    })),
     {
       platform_url: 'https://vk.ru/kubyakasever',
       title: 'ТЕРЕПЕЦ / КУБЯКА / БАЙКОНУР / СЕВЕРНЫЙ / Калуга',
@@ -92,7 +128,7 @@ async function main() {
 
   const payload = { updated_at: new Date().toISOString(), items };
   await writeFile(OUTPUT_PATH, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
-  console.log('Fetched VK community, profile, and one test-chat member total from chat_settings.members_count. No participant list or message history was requested.');
+  console.log('Fetched VK community, profile, and totals for both chats using bot-scoped peer IDs. No participant list or message history was requested.');
 }
 
 main().catch((error) => {
