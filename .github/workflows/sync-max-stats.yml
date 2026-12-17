@@ -63,6 +63,7 @@ jobs:
       - name: Fetch VK public counters
         env:
           VK_SERVICE_TOKEN: ${{ secrets.VK_SERVICE_TOKEN }}
+          VK_CHAT_TOKEN: ${{ secrets.VK_CHAT_TOKEN }}
           VK_STATS_OUTPUT: ${{ runner.temp }}/vk-stats.json
         run: |
           set -euo pipefail
@@ -72,6 +73,14 @@ jobs:
           fi
           if [[ "$VK_SERVICE_TOKEN" =~ [[:space:]] ]]; then
             echo "VK_SERVICE_TOKEN contains whitespace; value was not printed."
+            exit 1
+          fi
+          if [[ -z "${VK_CHAT_TOKEN:-}" ]]; then
+            echo "VK_CHAT_TOKEN is empty or unavailable."
+            exit 1
+          fi
+          if [[ "$VK_CHAT_TOKEN" =~ [[:space:]] ]]; then
+            echo "VK_CHAT_TOKEN contains whitespace; value was not printed."
             exit 1
           fi
           node scripts/sync-vk-stats.mjs
@@ -100,8 +109,8 @@ jobs:
               throw new Error(`Invalid participant count for MAX chat ${item.chat_id}.`);
             }
           }
-          if (!Array.isArray(vk.items) || vk.items.length !== 2) {
-            throw new Error(`Expected 2 VK records; got ${vk.items?.length ?? 'no items'}.`);
+          if (!Array.isArray(vk.items) || vk.items.length !== 3) {
+            throw new Error(`Expected 3 VK records; got ${vk.items?.length ?? 'no items'}.`);
           }
           for (const item of vk.items) {
             if (!item.platform_url || !Number.isSafeInteger(Number(item.participants_count)) || Number(item.participants_count) < 0) {
