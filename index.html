@@ -44,14 +44,14 @@ let qrStore={};try{qrStore=JSON.parse(localStorage.getItem('mediakitQr')||'{}')}
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2800)}
 function safeUrl(u){try{let x=new URL(u);return ['http:','https:'].includes(x.protocol)?x.href:'#'}catch{return '#'}}
-async function refreshMaxStats(){
+async function refreshAudienceStats(){
   try{
     const response=await fetch(MAX_STATS_ENDPOINT+'?v='+Date.now(),{cache:'no-store',headers:{Accept:'application/json'}});
     if(!response.ok)throw new Error('HTTP '+response.status);
     const payload=await response.json();
     if(!Array.isArray(payload.items))return;
-    const updatedAt=payload.updated_at?new Date(payload.updated_at):null;
-    const updatedText=updatedAt&&!Number.isNaN(updatedAt.getTime())?updatedAt.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'';
+    const maxDate=payload.updated_at?new Date(payload.updated_at):null;
+    const maxUpdated=maxDate&&!Number.isNaN(maxDate.getTime())?maxDate.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'';
     let changed=false;
     for(const item of payload.items){
       const url=MAX_STATS_URL_BY_ID[String(item.chat_id)];
@@ -61,14 +61,27 @@ async function refreshMaxStats(){
       if(!platform)continue;
       platform.count=count;
       platform.countExact=true;
-      platform.note='Количество автоматически обновляется по данным MAX'+(updatedText?' · обновлено '+updatedText:'')+'.';
+      platform.note='Количество автоматически обновляется по данным MAX'+(maxUpdated?' · обновлено '+maxUpdated:'')+'.';
+      changed=true;
+    }
+    const vkDate=payload.vk_updated_at?new Date(payload.vk_updated_at):null;
+    const vkUpdated=vkDate&&!Number.isNaN(vkDate.getTime())?vkDate.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'';
+    if(Array.isArray(payload.vk_items))for(const item of payload.vk_items){
+      const url=String(item.platform_url||'');
+      const count=Number(item.participants_count);
+      if(!['https://vk.ru/kubyakasever','https://vk.ru/capitanpag'].includes(url)||!Number.isSafeInteger(count)||count<0)continue;
+      const platform=data.platforms.find(p=>p.url===url);
+      if(!platform)continue;
+      platform.count=count;
+      platform.countExact=true;
+      platform.note='Количество автоматически обновляется по данным VK'+(vkUpdated?' · обновлено '+vkUpdated:'')+'.';
       changed=true;
     }
     if(changed){
       render();
-      try{localStorage.setItem('mediakitData',JSON.stringify(data))}catch(e){console.warn('Не удалось сохранить свежие счётчики MAX в браузере.',e)}
+      try{localStorage.setItem('mediakitData',JSON.stringify(data))}catch(e){console.warn('Не удалось сохранить свежие счётчики в браузере.',e)}
     }
-  }catch(error){console.warn('Не удалось обновить счётчики MAX.',error)}
+  }catch(error){console.warn('Не удалось обновить счётчики аудитории.',error)}
 }
 function audiencePlatforms(){return data.platforms.filter(p=>p.showAudience!==false)}
 function countText(p){return p.count===null||p.count===undefined?'Новый':(p.countExact===false?'≈':'')+Number(p.count||0).toLocaleString('ru-RU')}
@@ -83,7 +96,7 @@ $('#editToggle').onclick=()=>{$('#sBrand').value=data.brand;$('#sHeadline').valu
 function renderQrAdmin(){const records=[];data.platforms.forEach((p,pi)=>p.offers.forEach((o,oi)=>records.push({p,pi,oi,o})));$('#qrAdmin').innerHTML='<div class="field"><label>QR-коды — загрузите изображение для нужного варианта размещения (необязательно)</label>'+data.platforms.map((p,pi)=>`<details style="border:1px solid var(--line);padding:10px 12px;border-radius:11px;margin:8px 0"><summary style="cursor:pointer;font-size:12px;font-weight:650">${esc(p.name)} · ${p.offers.length} вариантов</summary>${p.offers.map((o,oi)=>{const key=pi+'_'+oi;return `<div style="border-top:1px solid var(--line);padding:9px 0;margin-top:8px"><div style="font-size:11px;margin-bottom:6px">${esc(o.name)} — ${esc(o.price)}</div>${qrStore[key]?`<img src="${qrStore[key]}" alt="QR" style="display:block;max-width:95px;max-height:95px;object-fit:contain;margin-bottom:6px">`:''}<input type="file" accept="image/png,image/jpeg,image/webp" data-qr="${key}" style="font-size:10px"><button type="button" data-clear-qr="${key}" style="border:0;background:transparent;color:#a34735;cursor:pointer;font-size:10px;margin-left:6px">Удалить</button></div>`}).join('')}</details>`).join('')+'</div>';$('#qrAdmin').querySelectorAll('[data-qr]').forEach(input=>input.onchange=()=>{const file=input.files[0];if(!file)return;if(file.size>1500000){toast('Файл больше 1,5 МБ — выберите файл поменьше.');input.value='';return}const reader=new FileReader();reader.onload=()=>{qrStore[input.dataset.qr]=reader.result;try{localStorage.setItem('mediakitQr',JSON.stringify(qrStore));renderQrAdmin();toast('QR сохранён в этом браузере.')}catch(e){toast('Не удалось сохранить QR: возможно, превышен лимит браузера.')}};reader.readAsDataURL(file)});$('#qrAdmin').querySelectorAll('[data-clear-qr]').forEach(btn=>btn.onclick=()=>{delete qrStore[btn.dataset.clearQr];localStorage.setItem('mediakitQr',JSON.stringify(qrStore));renderQrAdmin()})}
 function parsePlatform(row){const c=row.split('|').map(x=>x.trim());const rawCount=c[3]||'—';const count=/^\d+$/.test(rawCount)?Number(rawCount):null;const original=defaults.platforms.find(p=>p.category===(c[0]||'')&&p.name===(c[1]||''))||defaults.platforms.find(p=>p.category===(c[0]||'')&&p.url===(c[4]||''));const offers=(c[6]||'').split(';').map(x=>x.trim()).filter(Boolean).map(item=>{const k=item.lastIndexOf('=');return{name:(k<0?item:item.slice(0,k)).trim(),price:(k<0?'По запросу':item.slice(k+1)).trim()}});return{...(original?{avatar:original.avatar,avatarLabel:original.avatarLabel,countExact:original.countExact}:{}),category:c[0]||'Другие площадки',name:c[1]||'Площадка',type:c[2]||'Сообщество',count,url:c[4]||'',note:c[5]||'',showAudience:count!==null||!['Пакет','Пакеты'].includes(c[2]),offers}}
 $('#saveSettings').onclick=()=>{const plats=$('#sPlatforms').value.trim().split('\n').filter(Boolean).map(parsePlatform);data={brand:$('#sBrand').value.trim()||defaults.brand,headline:$('#sHeadline').value.trim()||defaults.headline,intro:$('#sIntro').value.trim()||defaults.intro,max:$('#sMax').value.trim(),platforms:plats.length?plats:defaults.platforms};try{localStorage.setItem('mediakitData',JSON.stringify(data));render();closeModal('settingsModal');toast('Изменения сохранены в этом браузере.')}catch(e){toast('Не удалось сохранить настройки.')}};
-$('#resetSettings').onclick=()=>{data=JSON.parse(JSON.stringify(defaults));qrStore={};localStorage.removeItem('mediakitData');localStorage.removeItem('mediakitQr');render();closeModal('settingsModal');toast('Страница возвращена к исходным данным.');refreshMaxStats()};render();refreshMaxStats();setInterval(refreshMaxStats,5*60*1000);
+$('#resetSettings').onclick=()=>{data=JSON.parse(JSON.stringify(defaults));qrStore={};localStorage.removeItem('mediakitData');localStorage.removeItem('mediakitQr');render();closeModal('settingsModal');toast('Страница возвращена к исходным данным.');refreshAudienceStats()};render();refreshAudienceStats();setInterval(refreshAudienceStats,5*60*1000);
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a69b9e558a1724e8',t:'MTc5NzIzNDYzNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a69b9e558a1724e8',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>
