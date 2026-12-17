@@ -59,47 +59,54 @@ function countOrThrow(value, label) {
   return count;
 }
 
+async function fetchChatCount(chat) {
+  let response;
+  try {
+    response = await vkCall('messages.getConversationsById', { peer_ids: String(chat.peer_id) }, VK_CHAT_TOKEN);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'VK request failed';
+    throw new Error(`Chat lookup failed for "${chat.title}" (peer_id=${chat.peer_id}): ${detail}`);
+  }
+
+  const conversations = responseArray(response, 'items');
+  if (conversations.length !== 1) {
+    throw new Error(`VK did not return exactly one conversation for "${chat.title}" (peer_id=${chat.peer_id}).`);
+  }
+  const conversation = conversations[0]?.conversation ?? conversations[0];
+  if (Number(conversation?.peer?.id) !== chat.peer_id) {
+    throw new Error(`VK returned a different conversation for "${chat.title}" (peer_id=${chat.peer_id}).`);
+  }
+  return countOrThrow(conversation?.chat_settings?.members_count, chat.title);
+}
+
 async function main() {
   required('VK_SERVICE_TOKEN', VK_TOKEN);
   required('VK_CHAT_TOKEN', VK_CHAT_TOKEN);
   required('VK_STATS_OUTPUT', OUTPUT_PATH);
 
-  // Fetch public aggregate fields and only the chat_settings.members_count fields
-  // for the two consented chats. No participant list or message history is requested.
-  const [groupResponse, userResponse, chatResponse] = await Promise.all([
+  // Fetch public aggregate fields and only chat_settings.members_count for each chat.
+  // No participant-list or message-history method is requested.
+  const [groupResponse, userResponse] = await Promise.all([
     vkCall('groups.getById', { group_ids: 'kubyakasever', fields: 'members_count' }),
     vkCall('users.get', { user_ids: 'capitanpag', fields: 'followers_count' }),
-    vkCall('messages.getConversationsById', {
-      peer_ids: CHAT_TARGETS.map((chat) => chat.peer_id).join(','),
-    }, VK_CHAT_TOKEN),
   ]);
 
   const groups = responseArray(groupResponse, 'groups');
   const users = responseArray(userResponse, 'profiles');
-  const conversations = responseArray(chatResponse, 'items');
-  if (groups.length !== 1 || users.length !== 1 || conversations.length !== CHAT_TARGETS.length) {
-    throw new Error(`Expected one VK community, one user profile, and ${CHAT_TARGETS.length} test conversations; received ${groups.length}, ${users.length}, and ${conversations.length}.`);
+  if (groups.length !== 1 || users.length !== 1) {
+    throw new Error(`Expected one VK community and one user profile; received ${groups.length} and ${users.length}.`);
   }
 
-  const expectedPeerIds = new Set(CHAT_TARGETS.map((chat) => chat.peer_id));
-  const chatCounts = new Map();
-  for (const entry of conversations) {
-    const conversation = entry?.conversation ?? entry;
-    const peerId = Number(conversation?.peer?.id);
-    if (!expectedPeerIds.has(peerId) || chatCounts.has(peerId)) {
-      throw new Error('VK returned an unexpected or duplicate test conversation.');
-    }
-    const target = CHAT_TARGETS.find((chat) => chat.peer_id === peerId);
-    chatCounts.set(peerId, countOrThrow(conversation?.chat_settings?.members_count, target.title));
-  }
-  if (chatCounts.size !== CHAT_TARGETS.length) throw new Error('VK did not return both test conversations.');
+  // Query each conversation separately so any API rejection names only the affected chat.
+  const chatCounts = await Promise.all(CHAT_TARGETS.map(async (chat) => [chat.peer_id, await fetchChatCount(chat)]));
+  const countsByPeerId = new Map(chatCounts);
 
   const items = [
     ...CHAT_TARGETS.map((chat) => ({
       platform_url: chat.platform_url,
       title: chat.title,
       counter_type: 'members',
-      participants_count: chatCounts.get(chat.peer_id),
+      participants_count: countsByPeerId.get(chat.peer_id),
     })),
     {
       platform_url: 'https://vk.ru/kubyakasever',
