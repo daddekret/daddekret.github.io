@@ -60,7 +60,7 @@ jobs:
           export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/max-trusted-ca.pem"
           node scripts/sync-max-stats.mjs
 
-      - name: Fetch VK public counters
+      - name: Fetch VK counters
         env:
           VK_SERVICE_TOKEN: ${{ secrets.VK_SERVICE_TOKEN }}
           VK_CHAT_TOKEN: ${{ secrets.VK_CHAT_TOKEN }}
