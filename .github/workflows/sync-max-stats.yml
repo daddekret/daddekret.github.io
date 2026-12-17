@@ -60,6 +60,22 @@ jobs:
           export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/max-trusted-ca.pem"
           node scripts/sync-max-stats.mjs
 
+      - name: Fetch VK public counters
+        env:
+          VK_SERVICE_TOKEN: ${{ secrets.VK_SERVICE_TOKEN }}
+          VK_STATS_OUTPUT: ${{ runner.temp }}/vk-stats.json
+        run: |
+          set -euo pipefail
+          if [[ -z "${VK_SERVICE_TOKEN:-}" ]]; then
+            echo "VK_SERVICE_TOKEN is empty or unavailable."
+            exit 1
+          fi
+          if [[ "$VK_SERVICE_TOKEN" =~ [[:space:]] ]]; then
+            echo "VK_SERVICE_TOKEN contains whitespace; value was not printed."
+            exit 1
+          fi
+          node scripts/sync-vk-stats.mjs
+
       - name: Prepare same-origin Pages files
         env:
           MAX_STATS_URL: https://kaluga-ad-stats.ozonklg.workers.dev/stats
@@ -71,19 +87,31 @@ jobs:
           curl --fail --silent --show-error --location \
             --output "$pages_dir/max-stats.json" \
             "${MAX_STATS_URL}?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          node - "$pages_dir/max-stats.json" <<'NODE'
+          node - "$pages_dir/max-stats.json" "$RUNNER_TEMP/vk-stats.json" <<'NODE'
           const fs = require('node:fs');
-          const file = process.argv[2];
-          const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const [maxFile, vkFile] = process.argv.slice(2);
+          const payload = JSON.parse(fs.readFileSync(maxFile, 'utf8'));
+          const vk = JSON.parse(fs.readFileSync(vkFile, 'utf8'));
           if (!Array.isArray(payload.items) || payload.items.length < 7) {
             throw new Error(`Expected at least 7 MAX records; got ${payload.items?.length ?? 'no items'}.`);
           }
           for (const item of payload.items) {
             if (!Number.isSafeInteger(Number(item.participants_count)) || Number(item.participants_count) < 0) {
-              throw new Error(`Invalid participant count for chat ${item.chat_id}.`);
+              throw new Error(`Invalid participant count for MAX chat ${item.chat_id}.`);
             }
           }
-          console.log(`Validated ${payload.items.length} MAX records for GitHub Pages.`);
+          if (!Array.isArray(vk.items) || vk.items.length !== 2) {
+            throw new Error(`Expected 2 VK records; got ${vk.items?.length ?? 'no items'}.`);
+          }
+          for (const item of vk.items) {
+            if (!item.platform_url || !Number.isSafeInteger(Number(item.participants_count)) || Number(item.participants_count) < 0) {
+              throw new Error('Invalid VK counter record.');
+            }
+          }
+          payload.vk_items = vk.items;
+          payload.vk_updated_at = vk.updated_at;
+          fs.writeFileSync(maxFile, JSON.stringify(payload, null, 2) + '\n');
+          console.log(`Validated ${payload.items.length} MAX and ${payload.vk_items.length} VK records for GitHub Pages.`);
           NODE
 
       - name: Upload GitHub Pages artifact
