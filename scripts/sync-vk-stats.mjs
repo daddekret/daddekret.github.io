@@ -51,27 +51,30 @@ async function main() {
   required('VK_CHAT_TOKEN', VK_CHAT_TOKEN);
   required('VK_STATS_OUTPUT', OUTPUT_PATH);
 
-  // Fetch only public aggregate fields plus the exact total for one consented test chat.
-  // The chat request asks for count=1; the single member record is never inspected or saved.
+  // Fetch public aggregate fields plus one conversation object for the consented test chat.
+  // Only chat_settings.members_count is inspected; conversation contents are discarded.
   const [groupResponse, userResponse, chatResponse] = await Promise.all([
     vkCall('groups.getById', { group_ids: 'kubyakasever', fields: 'members_count' }),
     vkCall('users.get', { user_ids: 'capitanpag', fields: 'followers_count' }),
-    vkCall('messages.getConversationMembers', { peer_id: '2000000001', count: '1', extended: '0' }, VK_CHAT_TOKEN),
+    vkCall('messages.getConversationsById', { peer_ids: '2000000001' }, VK_CHAT_TOKEN),
   ]);
 
   // VK API response shape changed in newer versions; accept both documented response forms.
   const groups = responseArray(groupResponse, 'groups');
   const users = responseArray(userResponse, 'profiles');
-  if (groups.length !== 1 || users.length !== 1) {
-    throw new Error(`Expected one VK community and one user profile; received ${groups.length} and ${users.length}.`);
+  const conversations = responseArray(chatResponse, 'items');
+  if (groups.length !== 1 || users.length !== 1 || conversations.length !== 1) {
+    throw new Error(`Expected one VK community, one user profile, and one test conversation; received ${groups.length}, ${users.length}, and ${conversations.length}.`);
   }
+  const conversation = conversations[0]?.conversation ?? conversations[0];
+  const chatCount = countOrThrow(conversation?.chat_settings?.members_count, 'test chat');
 
   const items = [
     {
       platform_url: 'https://vk.me/join/BRoyGiyOXBrk/jVPG5sz6QQAMGKUEHuEhTg=',
       title: 'Водители Калужской области / Где залить бензин?',
       counter_type: 'members',
-      participants_count: countOrThrow(chatResponse?.count, 'test chat'),
+      participants_count: chatCount,
     },
     {
       platform_url: 'https://vk.ru/kubyakasever',
@@ -89,7 +92,7 @@ async function main() {
 
   const payload = { updated_at: new Date().toISOString(), items };
   await writeFile(OUTPUT_PATH, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
-  console.log('Fetched VK community, profile, and one test-chat total. Chat query requested count=1; the returned member record was discarded, and no message history was requested.');
+  console.log('Fetched VK community, profile, and one test-chat member total from chat_settings.members_count. No participant list or message history was requested.');
 }
 
 main().catch((error) => {
