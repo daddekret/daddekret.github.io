@@ -4,6 +4,7 @@ const API_BASE = 'https://api.vk.com/method';
 const API_VERSION = '5.199';
 const OUTPUT_PATH = process.env.VK_STATS_OUTPUT;
 const VK_TOKEN = process.env.VK_SERVICE_TOKEN;
+const VK_CHAT_TOKEN = process.env.VK_CHAT_TOKEN;
 
 function required(name, value) {
   if (!value || !value.trim()) throw new Error(`${name} is missing.`);
@@ -11,12 +12,12 @@ function required(name, value) {
   return value.trim();
 }
 
-async function vkCall(method, params) {
+async function vkCall(method, params, token = VK_TOKEN) {
   const body = new URLSearchParams({ ...params, v: API_VERSION });
   const response = await fetch(`${API_BASE}/${method}`, {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${VK_TOKEN}`,
+      authorization: `Bearer ${token}`,
       'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
       accept: 'application/json',
     },
@@ -47,12 +48,15 @@ function countOrThrow(value, label) {
 
 async function main() {
   required('VK_SERVICE_TOKEN', VK_TOKEN);
+  required('VK_CHAT_TOKEN', VK_CHAT_TOKEN);
   required('VK_STATS_OUTPUT', OUTPUT_PATH);
 
-  // Request only the public aggregate counter; no follower/member lists or messages are fetched.
-  const [groupResponse, userResponse] = await Promise.all([
+  // Fetch only public aggregate fields plus the exact total for one consented test chat.
+  // The chat request asks for count=1; the single member record is never inspected or saved.
+  const [groupResponse, userResponse, chatResponse] = await Promise.all([
     vkCall('groups.getById', { group_ids: 'kubyakasever', fields: 'members_count' }),
     vkCall('users.get', { user_ids: 'capitanpag', fields: 'followers_count' }),
+    vkCall('messages.getConversationMembers', { peer_id: '2000000001', count: '1', extended: '0' }, VK_CHAT_TOKEN),
   ]);
 
   // VK API response shape changed in newer versions; accept both documented response forms.
@@ -63,6 +67,12 @@ async function main() {
   }
 
   const items = [
+    {
+      platform_url: 'https://vk.me/join/BRoyGiyOXBrk/jVPG5sz6QQAMGKUEHuEhTg=',
+      title: 'Водители Калужской области / Где залить бензин?',
+      counter_type: 'members',
+      participants_count: countOrThrow(chatResponse?.count, 'test chat'),
+    },
     {
       platform_url: 'https://vk.ru/kubyakasever',
       title: 'ТЕРЕПЕЦ / КУБЯКА / БАЙКОНУР / СЕВЕРНЫЙ / Калуга',
@@ -79,7 +89,7 @@ async function main() {
 
   const payload = { updated_at: new Date().toISOString(), items };
   await writeFile(OUTPUT_PATH, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
-  console.log(`Fetched ${items.length} public VK counters (community and profile); no member lists or messages were requested.`);
+  console.log('Fetched VK community, profile, and one test-chat total. Chat query requested count=1; the returned member record was discarded, and no message history was requested.');
 }
 
 main().catch((error) => {
