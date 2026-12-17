@@ -69,7 +69,7 @@ async function refreshAudienceStats(){
     if(Array.isArray(payload.vk_items))for(const item of payload.vk_items){
       const url=String(item.platform_url||'');
       const count=Number(item.participants_count);
-      if(!['https://vk.ru/kubyakasever','https://vk.ru/capitanpag','https://vk.me/join/BRoyGiyOXBrk/jVPG5sz6QQAMGKUEHuEhTg='].includes(url)||!Number.isSafeInteger(count)||count<0)continue;
+      if(!['https://vk.ru/kubyakasever','https://vk.ru/capitanpag','https://vk.me/join/BRoyGiyOXBrk/jVPG5sz6QQAMGKUEHuEhTg=','https://vk.me/join/6KOs0D1q7HDEqrf_bLRL2azwzrDXzk_4TuE='].includes(url)||!Number.isSafeInteger(count)||count<0)continue;
       const platform=data.platforms.find(p=>p.url===url);
       if(!platform)continue;
       platform.count=count;
